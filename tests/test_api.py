@@ -13,7 +13,7 @@ from reviewpilot.index.fts import build_index
 from reviewpilot_api.jobs import JobManager
 from reviewpilot_api.main import create_app
 from reviewpilot_api.registry import KbRegistry
-from tests.fakes import FakeProvider
+from tests.fakes import FakeEmbedder, FakeProvider
 from tests.test_pipeline import _handler
 
 
@@ -23,6 +23,7 @@ def _kb_root(
     *,
     index: bool = True,
     sensitivity: str | None = None,
+    embedder=None,
 ) -> Path:
     root = tmp_path / f"kbs-{uuid.uuid4().hex[:6]}"
     target = root / "demo"
@@ -35,7 +36,7 @@ def _kb_root(
         )
         manifest.write_text(text, encoding="utf-8")
     if index:
-        build_index(target)
+        build_index(target, embedder=embedder)
     return root
 
 
@@ -45,13 +46,15 @@ def _client(
     *,
     config: AppConfig | None = None,
     web_dist: Path | None = None,
+    embedder_factory=None,
 ):
-    registry = KbRegistry(root)
+    registry = KbRegistry(root, embedder_factory=embedder_factory)
     manager = JobManager(
         tmp_path / "runs",
         config or AppConfig(kb=root / "demo", concurrency=1),
         registry,
         provider_factory=lambda: FakeProvider(_handler),
+        embedder_factory=embedder_factory,
     )
     app = create_app(
         registry=registry,
@@ -83,7 +86,7 @@ def test_health_and_kbs(api_client: TestClient) -> None:
     health = api_client.get("/api/health")
     assert health.status_code == 200
     body = health.json()
-    assert body["version"] == "0.2.2"
+    assert body["version"] == "0.3.0"
     assert body["concurrency"] == 1
     assert body["max_article_chars"] == 200_000
 
@@ -194,3 +197,45 @@ def test_web_index_is_not_cached(kb_dir: Path, tmp_path: Path) -> None:
         assert response.status_code == 200
         assert "web-index" in response.text
         assert "no-cache" in response.headers.get("cache-control", "")
+
+
+def test_hybrid_check_uses_vector_index(kb_dir: Path, tmp_path: Path) -> None:
+    fake = FakeEmbedder()
+    root = _kb_root(tmp_path, kb_dir, embedder=fake)
+    with _client(
+        tmp_path,
+        root,
+        embedder_factory=lambda: fake,
+    ) as client:
+        kbs = client.get("/api/kbs").json()
+        assert kbs[0]["vectors"] > 0
+
+        response = client.post(
+            "/api/checks",
+            json={
+                "article_text": "HTTPConnection 默认超时为 30 秒。\n",
+                "kb": "demo",
+                "retrieval_mode": "hybrid",
+            },
+        )
+        assert response.status_code == 202, response.text
+        finished = _wait(client, response.json()["id"])
+        assert finished["status"] == "succeeded", finished
+        assert finished["retrieval_mode"] == "hybrid"
+        assert finished["summary"]["supported"] == 1
+
+
+def test_vector_index_endpoint(kb_dir: Path, tmp_path: Path) -> None:
+    fake = FakeEmbedder()
+    root = _kb_root(tmp_path, kb_dir, index=False)
+    with _client(
+        tmp_path,
+        root,
+        embedder_factory=lambda: fake,
+    ) as client:
+        response = client.post("/api/kbs/demo/index?embed=true")
+        assert response.status_code == 200, response.text
+        assert response.json()["vectors"] > 0
+        info = client.get("/api/kbs/demo").json()
+        assert info["vectors"] > 0
+        assert info["embedding_model"] == "fake-embedder"

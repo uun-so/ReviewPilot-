@@ -7,6 +7,7 @@ import type {
   Health,
   Job,
   KbInfo,
+  RetrievalMode,
   Sentence,
   Summary,
   Unverified,
@@ -22,6 +23,12 @@ const VERDICT_META: Record<Verdict, { label: string; className: string }> = {
   supported: { label: "支持", className: "badge ok" },
   conflict: { label: "与证据冲突", className: "badge bad" },
   uncertain: { label: "存疑", className: "badge warn" },
+};
+
+const MODE_HINTS: Record<RetrievalMode, string> = {
+  bm25: "默认稳定模式；不需要向量索引。",
+  hybrid: "同义/转述召回更好；需要本地向量索引（重建索引时构建）。",
+  agent: "证据不足时自动改写查询并多轮检索；需要向量索引，耗时和模型调用更多。",
 };
 
 const REASON_LABELS: Record<string, string> = {
@@ -163,10 +170,14 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [loadingKbs, setLoadingKbs] = useState(false);
   const [resultAttempt, setResultAttempt] = useState(0);
+  const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("bm25");
+  const [indexing, setIndexing] = useState(false);
 
   const selectedKb = kbs.find((kb) => kb.id === kbId);
   const maxChars = health?.max_article_chars ?? 200_000;
   const tooLong = article.length > maxChars;
+  const needsVectors =
+    retrievalMode !== "bm25" && (selectedKb?.vectors ?? 0) <= 0;
 
   async function refresh() {
     setLoadingKbs(true);
@@ -257,8 +268,10 @@ export default function App() {
   const canRun =
     Boolean(article.trim()) &&
     Boolean(selectedKb?.indexed) &&
+    !needsVectors &&
     !tooLong &&
     !busy &&
+    !indexing &&
     health?.api_key_configured !== false;
 
   async function submit() {
@@ -274,6 +287,7 @@ export default function App() {
         article_name: articleName,
         kb: selectedKb.id,
         allow_confidential: allowConfidential,
+        retrieval_mode: retrievalMode,
       });
       setJob(created);
     } catch (cause) {
@@ -283,17 +297,17 @@ export default function App() {
     }
   }
 
-  async function rebuildIndex() {
+  async function rebuildIndex(embed = false) {
     if (!selectedKb) return;
-    setLoadingKbs(true);
+    setIndexing(true);
     setError("");
     try {
-      await api.indexKb(selectedKb.id);
+      await api.indexKb(selectedKb.id, embed);
       await refresh();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
-      setLoadingKbs(false);
+      setIndexing(false);
     }
   }
 
@@ -382,6 +396,9 @@ export default function App() {
                 <span>
                   已索引 · {selectedKb.documents ?? "?"} 篇文档 /{" "}
                   {selectedKb.chunks ?? "?"} 个块
+                  {selectedKb.vectors > 0
+                    ? ` · 向量 ${selectedKb.vectors}`
+                    : ""}
                 </span>
               ) : (
                 <span>尚未建立索引</span>
@@ -390,16 +407,48 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost small"
-                  onClick={rebuildIndex}
-                  disabled={loadingKbs}
+                  onClick={() => rebuildIndex(retrievalMode !== "bm25")}
+                  disabled={loadingKbs || indexing}
                 >
-                  重建索引
+                  {indexing ? "构建中…" : "重建索引"}
+                </button>
+              )}
+              {selectedKb.indexed && needsVectors && (
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => rebuildIndex(true)}
+                  disabled={loadingKbs || indexing}
+                >
+                  {indexing ? "构建中…" : "重建向量索引"}
                 </button>
               )}
             </div>
           )}
           {selectedKb?.error && (
             <p className="inline-error">{selectedKb.error}</p>
+          )}
+
+          <label className="field-label spaced" htmlFor="retrieval">
+            检索模式
+          </label>
+          <select
+            id="retrieval"
+            value={retrievalMode}
+            onChange={(event) =>
+              setRetrievalMode(event.target.value as RetrievalMode)
+            }
+            disabled={loadingKbs || indexing}
+          >
+            <option value="bm25">BM25（稳定，默认）</option>
+            <option value="hybrid">混合检索（BM25 + 本地向量）</option>
+            <option value="agent">Agent 多轮检索（实验）</option>
+          </select>
+          <p className="hint">{MODE_HINTS[retrievalMode]}</p>
+          {needsVectors && (
+            <div className="alert warn">
+              当前检索模式需要向量索引，请先点击“重建向量索引”。
+            </div>
           )}
 
           <div className="field-row">
@@ -429,8 +478,8 @@ export default function App() {
           <div className="notice">
             <strong>数据边界</strong>
             <span>
-              文章全文与检索到的 KB 片段会发送到 DeepSeek；API Key
-              只在服务端，不会下发到浏览器。
+              文章全文与检索到的 KB 片段会发送到 DeepSeek；本地 embedding
+              不上传 KB；API Key 只在服务端，不会下发到浏览器。
             </span>
           </div>
 
@@ -501,7 +550,8 @@ export default function App() {
                   {job.status === "queued" ? "排队中" : "正在核验"}
                 </strong>
                 <p className="muted">
-                  {job.article_name} · KB：{job.kb}
+                  {job.article_name} · KB：{job.kb} · 检索：
+                  {job.retrieval_mode ?? "bm25"}
                 </p>
                 <p className="muted small">
                   逐条主张检索、判定和独立校验，通常需要 1–5 分钟。
@@ -541,6 +591,12 @@ export default function App() {
               <div className="run-line">
                 <span>
                   KB：{result.run.kb.name} `{result.run.kb.version}`
+                </span>
+                <span>
+                  检索：{result.run.retrieval.mode}
+                  {result.run.retrieval.embedding_model
+                    ? ` · ${result.run.retrieval.embedding_model}`
+                    : ""}
                 </span>
                 <span>文章：{result.run.article.path}</span>
                 <span>完成：{formatTime(result.run.created_at)}</span>
@@ -597,6 +653,15 @@ export default function App() {
                     <dd>
                       判定 {result.run.models.judge} / 校验{" "}
                       {result.run.models.verifier}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>检索</dt>
+                    <dd>
+                      {result.run.retrieval.mode}
+                      {result.run.retrieval.embedding_model
+                        ? ` · ${result.run.retrieval.embedding_model}`
+                        : ""}
                     </dd>
                   </div>
                   <div>

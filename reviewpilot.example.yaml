@@ -11,5 +11,15 @@ models:
   judge_effort: none         # none | low | high | max
   verifier_effort: low
 
+retrieval:
+  mode: bm25                 # bm25 | hybrid | agent（高级模式需先建向量索引）
+  embedding_model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  top_k: 6
+  candidate_k: 20
+  hybrid_alpha: 0.3          # 向量权重；BM25 权重为 1-alpha
+  agent_max_rounds: 2
+  agent_max_queries: 3
+  agent_max_chunks: 12
+
 report:
   annotated: true

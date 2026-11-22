@@ -71,12 +71,18 @@ class ModelMeta(BaseModel):
     verifier_effort: str
 
 
+class RetrievalMeta(BaseModel):
+    mode: str = "bm25"
+    embedding_model: str = ""
+
+
 class RunMeta(BaseModel):
     run_id: str
     created_at: str
     article: ArticleMeta
     kb: KbMeta
     models: ModelMeta
+    retrieval: RetrievalMeta = Field(default_factory=RetrievalMeta)
     prompt_version: str
     code_version: str
 
@@ -90,7 +96,7 @@ class Summary(BaseModel):
 
 
 class CheckResult(BaseModel):
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
     run: RunMeta
     summary: Summary
     sentences: list[Sentence]

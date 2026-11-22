@@ -141,15 +141,17 @@ def test_match_and_metrics() -> None:
         _claim("c3", "CCCC.", 12, 17, "supported"),
         _claim("c4", "DDDD.", 18, 23, "uncertain"),
         _claim("c5", "EEEE.", 24, 29, "supported"),
+        _claim("c6", "AA.", 0, 3, "supported"),  # sub-claim of matched g1
     ]
 
     matches, ungraded = match_claims(gold_claims, claims)
     assert set(matches) == {"g1", "g2", "g3", "g4"}
-    assert [claim.claim_id for claim in ungraded] == ["c5"]
+    assert {claim.claim_id for claim in ungraded} == {"c5", "c6"}
 
     metrics = compute_case_metrics(_case(gold_claims), _result(claims), {"doc": DOC_TEXT})
     assert metrics["false_support"] == 1  # c3 supported vs gold uncertain
     assert metrics["ungraded_support"] == 1  # c5
+    assert metrics["subclaim_support"] == 1  # c6 overlaps matched supported g1
     assert metrics["supported_agreement"] == 1.0
     assert metrics["conflict_recall"] == 1.0
     assert metrics["coverage"] == 1.0

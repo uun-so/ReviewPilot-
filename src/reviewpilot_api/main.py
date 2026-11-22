@@ -7,6 +7,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Callable
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from reviewpilot import __version__
 from reviewpilot.config import AppConfig, load_config, stricter_sensitivity
 from reviewpilot.ingest.manifest import ManifestError, load_manifest
+from reviewpilot.retrieve.embedder import Embedder
 from reviewpilot_api.jobs import Job, JobManager
 from reviewpilot_api.registry import KbNotFound, KbRegistry
 from reviewpilot_api.schemas import (
@@ -39,6 +41,7 @@ def _job_out(job: Job) -> JobOut:
         finished_at=job.finished_at,
         article_name=job.article_name,
         kb=job.kb_id,
+        retrieval_mode=job.retrieval_mode,
         summary=job.summary,
         error=job.error,
         result_url=f"/api/jobs/{job.id}/result" if succeeded else None,
@@ -63,13 +66,19 @@ def create_app(
     registry: KbRegistry | None = None,
     manager: JobManager | None = None,
     web_dist: Path | None = None,
+    embedder_factory: Callable[[], Embedder] | None = None,
 ) -> FastAPI:
     load_dotenv()
     config = config or load_config()
     kb_root = (kb_root or Path(os.environ.get("REVIEWPILOT_KB_ROOT", "kb"))).resolve()
     runs_dir = (runs_dir or Path(os.environ.get("REVIEWPILOT_RUNS_DIR", "runs"))).resolve()
-    registry = registry or KbRegistry(kb_root)
-    manager = manager or JobManager(runs_dir, config, registry)
+    registry = registry or KbRegistry(kb_root, embedder_factory=embedder_factory)
+    manager = manager or JobManager(
+        runs_dir,
+        config,
+        registry,
+        embedder_factory=embedder_factory,
+    )
 
     # The manager owns the effective config/registry/run directory; use those
     # so injected test instances and environment settings stay consistent.
@@ -117,6 +126,8 @@ def create_app(
                 "judge": config.models.judge,
                 "verifier": config.models.verifier,
             },
+            retrieval_mode=config.retrieval.mode,
+            embedding_model=config.retrieval.embedding_model,
             max_article_chars=MAX_ARTICLE_CHARS,
         )
 
@@ -136,9 +147,12 @@ def create_app(
         return KbOut.model_validate(info, from_attributes=True)
 
     @app.post("/api/kbs/{kb_id}/index", response_model=KbIndexOut)
-    async def index_kb(kb_id: str) -> KbIndexOut:
+    async def index_kb(
+        kb_id: str,
+        embed: bool = Query(default=False, description="同时构建本地向量索引"),
+    ) -> KbIndexOut:
         try:
-            stats = await asyncio.to_thread(registry.index, kb_id)
+            stats = await asyncio.to_thread(registry.index, kb_id, embed=embed)
         except KbNotFound as exc:
             raise HTTPException(status_code=404, detail="知识库不存在") from exc
         except Exception as exc:
@@ -150,6 +164,8 @@ def create_app(
             sensitivity=stats.sensitivity,
             documents=stats.documents,
             chunks=stats.chunks,
+            vectors=stats.vectors,
+            embedding_model=stats.embedding_model,
         )
 
     @app.post("/api/checks", response_model=JobOut, status_code=202)
@@ -187,6 +203,7 @@ def create_app(
             article_name=article_name,
             kb_id=request.kb,
             allow_confidential=request.allow_confidential,
+            retrieval_mode=request.retrieval_mode,
         )
         return _job_out(job)
 

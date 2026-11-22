@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 Sensitivity = Literal["public", "internal", "confidential"]
 Effort = Literal["none", "low", "high", "max"]
+RetrievalMode = Literal["bm25", "hybrid", "agent"]
 
 _SENSITIVITY_RANK: dict[Sensitivity, int] = {
     "public": 0,
@@ -31,6 +32,21 @@ class ModelConfig(BaseModel):
     verifier_effort: Effort = "low"
 
 
+class RetrievalConfig(BaseModel):
+    """Retrieval is BM25 by default; hybrid/agent require an embedding index."""
+
+    mode: RetrievalMode = "bm25"
+    embedding_model: str = (
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    )
+    top_k: int = Field(default=6, ge=1, le=20)
+    candidate_k: int = Field(default=20, ge=1, le=100)
+    hybrid_alpha: float = Field(default=0.3, ge=0.0, le=1.0)
+    agent_max_rounds: int = Field(default=2, ge=1, le=4)
+    agent_max_queries: int = Field(default=3, ge=1, le=5)
+    agent_max_chunks: int = Field(default=12, ge=1, le=30)
+
+
 class ReportConfig(BaseModel):
     annotated: bool = True
 
@@ -40,6 +56,7 @@ class AppConfig(BaseModel):
     sensitivity: Sensitivity = "public"
     concurrency: int = Field(default=4, ge=1, le=64)
     models: ModelConfig = Field(default_factory=ModelConfig)
+    retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
 
 

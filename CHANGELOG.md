@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-11-21
+
+- **v0.3 检索**：本地 `fastembed` 向量索引（SQLite BLOB，384 维）+ BM25 加权 RRF 混合检索；新增 `[retrieval]` extra。
+- 新增可控 Agent 多轮检索：证据不足时由 flash 生成新查询并重试；所有轮次写入 trace；默认仍为 BM25。
+- CLI：`kb index --embed`、`check --retrieval bm25|hybrid|agent`、`--embedding-model`；API：`retrieval_mode`、`?embed=true`；前端：检索模式选择、向量索引状态与重建按钮。
+- 判定/校验提示词增加语言同义/翻译匹配规则；hybrid 默认 `alpha=0.3`。
+- 评测匹配新增 `subclaim_support`：已匹配金标的额外支持子句不再误报为 `ungraded_support`。
+- 20 条同义转述集：BM25 95.0%，hybrid/agent 100%，假支持 0；200 条金标 BM25/hybrid 通过。
+- 56 项 Python 测试 + 1 项前端回归测试；版本 0.3.0。
+
 ## 0.2.2 — 2026-11-19
 
 - `index.html` 响应强制 `Cache-Control: no-cache, no-store, must-revalidate`，避免部署后浏览器继续加载旧 bundle；`/assets/*` 的哈希文件仍可正常缓存。

@@ -64,6 +64,7 @@ export interface CheckResult {
       judge_effort: string;
       verifier_effort: string;
     };
+    retrieval: { mode: string; embedding_model: string };
     prompt_version: string;
     code_version: string;
   };
@@ -81,6 +82,8 @@ export interface KbInfo {
   indexed: boolean;
   documents: number | null;
   chunks: number | null;
+  vectors: number;
+  embedding_model: string;
   error: string | null;
 }
 
@@ -92,6 +95,7 @@ export interface Job {
   finished_at: string | null;
   article_name: string;
   kb: string;
+  retrieval_mode: string | null;
   summary: Summary | null;
   error: string | null;
   result_url: string | null;
@@ -106,14 +110,19 @@ export interface Health {
   runs_dir: string;
   concurrency: number;
   models: Record<string, string>;
+  retrieval_mode: string;
+  embedding_model: string;
   max_article_chars: number;
 }
+
+export type RetrievalMode = "bm25" | "hybrid" | "agent";
 
 export interface CheckPayload {
   article_text: string;
   article_name: string;
   kb: string;
   allow_confidential: boolean;
+  retrieval_mode: RetrievalMode;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -136,9 +145,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<Health>("/api/health"),
   kbs: () => request<KbInfo[]>("/api/kbs"),
-  indexKb: (id: string) =>
-    request<{ id: string; documents: number; chunks: number }>(
-      `/api/kbs/${encodeURIComponent(id)}/index`,
+  indexKb: (id: string, embed = false) =>
+    request<{
+      id: string;
+      documents: number;
+      chunks: number;
+      vectors: number;
+      embedding_model: string;
+    }>(
+      `/api/kbs/${encodeURIComponent(id)}/index${embed ? "?embed=true" : ""}`,
       { method: "POST" },
     ),
   createCheck: (payload: CheckPayload) =>

@@ -10,9 +10,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from reviewpilot.index.fts import IndexStats, build_index, inspect_index
 from reviewpilot.ingest.manifest import load_manifest
+from reviewpilot.retrieve.embedder import Embedder, FastEmbedder
 
 _KB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -30,12 +32,19 @@ class KbInfo:
     indexed: bool
     documents: int | None = None
     chunks: int | None = None
+    vectors: int = 0
+    embedding_model: str = ""
     error: str | None = None
 
 
 class KbRegistry:
-    def __init__(self, kb_root: Path):
+    def __init__(
+        self,
+        kb_root: Path,
+        embedder_factory: Callable[[], Embedder] | None = None,
+    ):
         self.kb_root = kb_root.resolve()
+        self._embedder_factory = embedder_factory or (lambda: FastEmbedder())
 
     def _candidate_dirs(self) -> list[Path]:
         if not self.kb_root.is_dir():
@@ -80,13 +89,16 @@ class KbRegistry:
             )
 
         indexed = (path / "index.sqlite").is_file()
-        documents = chunks = None
+        documents = chunks = vectors = None
+        embedding_model = ""
         error = None
         if indexed:
             try:
                 inspection = inspect_index(path)
                 documents = inspection.documents
                 chunks = inspection.chunks
+                vectors = inspection.vectors
+                embedding_model = inspection.meta.get("embedding_model", "")
             except Exception as exc:
                 error = f"索引读取失败：{exc}"
 
@@ -98,8 +110,12 @@ class KbRegistry:
             indexed=indexed,
             documents=documents,
             chunks=chunks,
+            vectors=vectors or 0,
+            embedding_model=embedding_model,
             error=error,
         )
 
-    def index(self, kb_id: str) -> IndexStats:
-        return build_index(self.resolve(kb_id))
+    def index(self, kb_id: str, *, embed: bool = False) -> IndexStats:
+        path = self.resolve(kb_id)
+        embedder = self._embedder_factory() if embed else None
+        return build_index(path, embedder=embedder)

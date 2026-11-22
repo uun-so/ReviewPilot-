@@ -29,7 +29,8 @@ JUDGE_INSTRUCTIONS = """\
 8. "没有提到"不是反驳；没有提到就是 uncertain。
 9. 对版本相关主张，只使用 source_version 匹配的片段。
 10. 如果主张给出具体数值或默认值，而片段只说明该值来自全局设置或其他机制、没有给出具体数值，不要判 conflict，应判 uncertain。
-11. 只输出符合给定 JSON schema 的对象。
+11. 允许语言层面的同义/翻译匹配（例如 StreamHandler 与“流处理器”）；但不得补充片段之外的事实，也不得使用外部知识改变语义。
+12. 只输出符合给定 JSON schema 的对象。
 """
 
 VERIFIER_INSTRUCTIONS = """\
@@ -40,6 +41,7 @@ VERIFIER_INSTRUCTIONS = """\
 片段没有提到、只描述不同机制、或只给出更弱的陈述，都应回答 insufficient。
 省略可选参数、关键字参数或更简略的签名，不构成 conflict。
 区分“参数默认值”与“有效默认行为”：如果引用在某个条件下明确给出有效默认行为，而主张描述该有效行为，回答 supported，不要用参数默认值否定它。
+允许语言层面的同义/翻译匹配（例如 StreamHandler 与“流处理器”），但不得补充片段之外的事实。
 只输出符合给定 JSON schema 的对象。
 """
 

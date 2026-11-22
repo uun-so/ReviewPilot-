@@ -11,12 +11,12 @@
 ## 决策
 
 1. `result.json` 是**规范输出**，`report.md` 是它的视图；两者同源生成，不各自计算结论。
-2. `result.json` 顶层字段：`schema_version`、`run`、`summary`、`sentences`、`claims`、`unverified`。
-3. `run` 记录：`run_id`、`created_at`、文章路径/哈希/字符数、KB `name/version/manifest_sha256`、模型配置、`prompt_version`、`code_version`。
+2. `result.json` 顶层字段：`schema_version`、`run`、`summary`、`sentences`、`claims`、`unverified`。v0.3 起 `schema_version` 为 `1.1`（新增 `run.retrieval`，向后兼容）。
+3. `run` 记录：`run_id`、`created_at`、文章路径/哈希/字符数、KB `name/version/manifest_sha256`、模型配置、`retrieval.mode`、`retrieval.embedding_model`、`prompt_version`、`code_version`。
 4. `claims[]` 记录：`claim_id`、`quote`（连续逐字原文，即主张本身）、`char_start/end`、`sentence_ids`、`verdict`、`reason`、`evidence[]`、`gates`、`usage`。`evidence[]` 包含 `doc_id`、`doc_title`、`source_path`、`source_version`、`quote`、`char_start/end`、`relation`、`used_for_verdict`、`chunk_id`（审计回溯用）。`claim` 不设独立的 `text` 字段，避免"展示文本是否被改写"的歧义。`sentences[]` 额外带 `claim_ids`，用于把句子与主张关联起来。
 5. `unverified[]` 记录：`sentence_id`、`text`、`reason`（`opinion/prediction/definition/rhetoric/code/other`）。
 6. 字符偏移是 Python 字符串下标，指向规范化文本；不是行号，也不是原始 HTML DOM 偏移。
-7. `trace.jsonl` 逐次记录模型调用、检索、闸门结果和用量；不记录 API Key。
+7. `trace.jsonl` 逐次记录模型调用、检索、闸门结果和用量；Agent 模式额外记录每轮 `queries`、`chunk_ids`、`verdict`、`gates`；不记录 API Key。
 8. 退出码：0 无存疑无冲突；1 有存疑；2 有冲突；3 运行错误；4 未抽取到主张。冲突优先于存疑（同时存在时返回 2）。
 9. schema 版本：向后兼容的字段增加升 minor；破坏性变更升 major。README 与 ADR 同步更新。
 10. 所有枚举值使用英文小写，展示层负责中文化；避免把展示文案写进规范输出。

@@ -2,10 +2,10 @@
 
 > 输入一篇 AI 写的技术文章，输出逐句核验结论：每条可判定的主张，要么有知识库证据支撑，要么明确标成存疑。不替模型猜，也不让模型凭内部知识给结论。
 
-**当前状态：v0.2.2。** CLI（`kb index` / `kb inspect` / `check` / `eval`）与 Web API / React + TypeScript 前端均可用； 
-能力覆盖manifest 校验、Markdown/HTML/TXT 解析、结构感知切块、SQLite FTS5 + jieba 索引、主张抽取与逐字锚定、单跳证据判定、三道闸门、`result.json` / `report.md` / `trace.jsonl`。
-M3 的 60 条与 v0.1 的 200 条评测均通过；
-v2 的 FastAPI 后端与前端联调、wheel/sdist 打包与全新 venv 验证已完成。结果见下文与 [v0.1 评测记录](docs/eval/v0.1.0-2026-11-15.md)。
+**当前状态：v0.3.0。** CLI（`kb index` / `kb inspect` / `check` / `eval`）与 Web API / React + TypeScript 前端均可用； 
+能力覆盖 manifest 校验、Markdown/HTML/TXT 解析、结构感知切块、SQLite FTS5 + jieba 索引、主张抽取与逐字锚定、单跳证据判定、三道闸门、`result.json` / `report.md` / `trace.jsonl`。
+v0.3 增加本地向量混合检索与可控 Agent 多轮检索，默认仍为 BM25；
+M3 的 60 条与 v0.1 的 200 条金标均通过；v0.3 的同义转述对比完成（BM25 95%、hybrid/agent 100%）。FastAPI/前端、wheel/sdist 与全新 venv 验证已完成。结果见下文与 [v0.1 评测记录](docs/eval/v0.1.0-2026-11-15.md)。
 
 ## 它保证什么
 
@@ -58,7 +58,7 @@ article.md
 | 运行时 | Python 3.13 | 本机已验证 3.13.15 |
 | CLI | Typer + Rich | `reviewpilot` 控制台入口 |
 | 配置 | Pydantic v2 + PyYAML | `reviewpilot.yaml` |
-| 检索 | SQLite FTS5 + jieba | 本地、确定性、无额外服务；trigram 对两字中文查询不可用，因此用 jieba 预分词 |
+| 检索 | SQLite FTS5 + jieba；v0.3 可选本地向量混合 | BM25 默认；hybrid/agent 走本地 fastembed + SQLite 向量 + RRF，不上传 KB |
 | 解析 | 自研 Markdown 块扫描器 + BeautifulSoup4 | Markdown 保留字符偏移；HTML 抽取规范化文本，原始文件保留审计 |
 | 模型 | DeepSeek Responses API（openai SDK） | `deepseek-v4-pro` 判定/校验，`deepseek-flash` 抽取/检索式 |
 | 测试 | pytest + respx | 单元测试不触网；respx mock HTTP |
@@ -67,7 +67,12 @@ article.md
 
 - FastAPI 后端 + React / TypeScript / Vite 前端，复用同一判定引擎。
 - 单进程作业队列、KB 白名单、默认只监听 `127.0.0.1`。
-- 按需引入本地 embedding / 向量库与 LangChain 仍未启用，保持 BM25 + 证据闸门不变。
+
+### v0.3
+
+- 本地 fastembed 向量索引（SQLite BLOB）+ BM25 加权 RRF 混合检索。
+- 可控 Agent 多轮检索：证据不足时自动生成新查询，全部轮次写入 trace。
+- 默认 BM25 不变；hybrid/agent 需显式开启并先 `kb index --embed`。LangChain 仍未启用。
 
 ## 快速开始
 
@@ -99,8 +104,9 @@ pytest
 
 - 从仓库开发安装：`pip install -e ".[dev]"`
 - 带 API 依赖：`pip install -e ".[dev,api]"`
-- 从构建好的 wheel 安装：`pip install dist/reviewpilot-0.2.2-py3-none-any.whl`
-- wheel + API：`pip install "dist/reviewpilot-0.2.2-py3-none-any.whl[api]"`
+- 带本地向量检索：`pip install -e ".[dev,api,retrieval]"`
+- 从构建好的 wheel 安装：`pip install dist/reviewpilot-0.3.0-py3-none-any.whl`
+- wheel + API + 检索：`pip install "dist/reviewpilot-0.3.0-py3-none-any.whl[api,retrieval]"`
 
 ### v0.1 目标用法
 
@@ -120,20 +126,20 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 ```bash
 pip install -e ".[dev]"   # dev 依赖包含 build
 python -m build
-# dist/reviewpilot-0.2.2-py3-none-any.whl
-# dist/reviewpilot-0.2.2.tar.gz
+# dist/reviewpilot-0.3.0-py3-none-any.whl
+# dist/reviewpilot-0.3.0.tar.gz
 ```
 
 全新 venv 验证 wheel：
 
 ```powershell
 python -m venv .venv-m4
-.venv-m4\Scripts\python -m pip install dist\reviewpilot-0.2.2-py3-none-any.whl
+.venv-m4\Scripts\python -m pip install dist\reviewpilot-0.3.0-py3-none-any.whl
 .venv-m4\Scripts\reviewpilot --version
 .venv-m4\Scripts\reviewpilot --help
 ```
 
-已在全新 venv 验证：0.2.2 wheel + `[api]` 安装后 `reviewpilot --version`、`reviewpilot-api`、`/api/health` 和静态首页可用；源码 `pip install -e ".[dev]"` 后 50 项 Python 测试通过；前端 `npm --prefix web run test` 的 1 项回归测试通过。真实 API 端到端也已跑通（提交 → 轮询 → result/report）。
+已在全新 venv 验证：0.3.0 wheel + `[api]` 安装后 `reviewpilot --version`、`reviewpilot-api`、`/api/health` 和静态首页可用；源码 `pip install -e ".[dev]"` 后 56 项 Python 测试通过；前端 `npm --prefix web run test` 的 1 项回归测试通过。真实 API 端到端也已跑通（提交 → 轮询 → result/report）。
 
 `kb index` / `kb inspect` / `check` / `eval` 均可用。`eval` 在任一 `human_verdict` 为空时仍会以退出码 3 拒绝运行。
 
@@ -146,7 +152,7 @@ reviewpilot check examples/demo-article.md --kb kb/demo --out runs
 
 `examples/demo-article.md` 故意包含四类内容：可被 KB 支持的主张、与 KB 明确冲突的主张、KB 未覆盖的主张、以及一条主观观点。运行后查看 `runs/<run_id>/report.md`；存在冲突时退出码为 2。
 
-## Web API 与前端（v2，0.2.2）
+## Web API 与前端（0.3.0）
 
 v2 提供 FastAPI 后端和 React / TypeScript / Vite 前端，复用同一判定引擎；CLI 行为不变。
 
@@ -193,9 +199,9 @@ npm --prefix web run dev        # 前端 :5173，/api 代理到 :8000
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | `/api/health` | 版本、模型、Key 是否配置 |
-| GET | `/api/kbs` | KB 列表、敏感级别、索引状态 |
-| POST | `/api/kbs/{id}/index` | 重建 KB 索引 |
-| POST | `/api/checks` | 提交核验（`article_text` / `article_name` / `kb` / `allow_confidential`） |
+| GET | `/api/kbs` | KB 列表、敏感级别、索引状态、向量数 |
+| POST | `/api/kbs/{id}/index` | 重建 KB 索引；`?embed=true` 同时构建向量 |
+| POST | `/api/checks` | 提交核验（`article_text` / `article_name` / `kb` / `allow_confidential` / `retrieval_mode`） |
 | GET | `/api/jobs/{id}` | 作业状态与摘要 |
 | GET | `/api/jobs/{id}/result` | 完整 `result.json` |
 | GET | `/api/jobs/{id}/report` | `report.md` |
@@ -204,6 +210,73 @@ npm --prefix web run dev        # 前端 :5173，/api 代理到 :8000
 ### 安全边界
 
 默认只监听 `127.0.0.1`，没有账号体系，**不要直接暴露到公网**。文章全文与检索片段会发送到 DeepSeek；`internal` / `confidential` KB 必须在前端显式勾选允许云端。作业输入副本始终保存在本地 `runs/`（API 暂未提供 `--no-store-article` 等价开关）。
+
+## v0.3 混合检索与 Agent（0.3.0）
+
+默认仍是 BM25；hybrid/agent 需显式开启，并先构建本地向量索引。
+
+### 安装与建索引
+
+```powershell
+pip install -e ".[dev,api,retrieval]"
+# 中国网络首次下载模型建议设置镜像；之后走本地缓存
+$env:HF_ENDPOINT = "https://hf-mirror.com"
+reviewpilot kb index --kb kb/demo --embed
+```
+
+首次会下载约 220MB 的本地 embedding 模型。向量索引与 BM25 在同一个 `index.sqlite` 中。
+
+### 使用
+
+```bash
+reviewpilot check article.md --kb kb/demo --retrieval bm25    # 默认
+reviewpilot check article.md --kb kb/demo --retrieval hybrid  # BM25 + 向量
+reviewpilot check article.md --kb kb/demo --retrieval agent   # 多轮检索
+```
+
+- API：`POST /api/checks` 增加 `retrieval_mode`；`POST /api/kbs/{id}/index?embed=true` 构建向量索引。
+- 前端：新增“检索模式”下拉、向量索引状态与“重建向量索引”按钮；未建向量索引时禁止选择 hybrid/agent。
+- 索引没有向量时直接报错并提示重建，不静默回退。
+
+### 配置
+
+```yaml
+retrieval:
+  mode: bm25                 # bm25 | hybrid | agent
+  embedding_model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  top_k: 6
+  candidate_k: 20
+  hybrid_alpha: 0.3          # 向量权重；BM25 权重为 1-alpha
+  agent_max_rounds: 2
+  agent_max_queries: 3
+  agent_max_chunks: 12
+```
+
+### 评测结果（2026-11-21）
+
+| 模式 | 同义转述准确率 | 可判定→存疑 | 假支持 |
+|---|---:|---:|---:|
+| BM25 | 95.0% | 6.7%（1/15） | 0 |
+| hybrid | 100.0% | 0.0% | 0 |
+| agent | 100.0% | 0.0% | 0 |
+
+同义转述集为 20 条 curated case（非人工盲标）；agent 平均 1.25 轮。200 条人工金标回归：
+
+- BM25：假支持 0、未匹配支持 0，支持一致率 99.1%，冲突召回 98.0%。
+- hybrid：假支持 0、未匹配支持 0，支持一致率 99.1%，冲突召回 96.0%；1 条被拆分的支持子句计入 `subclaim_support`。
+
+详见 [ADR 0015](docs/adr/0015-hybrid-retrieval.md)、[ADR 0016](docs/adr/0016-controlled-retrieval-agent.md)、[转述评测](docs/eval/v0.3-paraphrase-2026-11-21.md)、[hybrid 金标报告](docs/eval/v0.3-hybrid-gold-2026-11-21.md)。
+
+### 复现转述对比
+
+```bash
+.venv/Scripts/python scripts/paraphrase_eval.py \
+  --kb kb/demo \
+  --cases eval/paraphrase/cases.yaml \
+  --modes bm25,hybrid,agent
+```
+
+该脚本会调用真实模型；hybrid/agent 需要已构建向量索引。
 
 ## 知识库格式
 
@@ -285,19 +358,20 @@ report:
 | `trace.jsonl` | 每次模型调用的输入摘要、用量、耗时、闸门结果；不包含 API Key |
 | `article.md` | 原文副本；`--no-store-article` 时只保留哈希与主张 |
 
-`result.json` 结构（v1.0）：
+`result.json` 结构（v1.1）：
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "run": {
     "run_id": "20261114T120000Z-a1b2c3d4",
     "created_at": "2026-11-14T12:00:00Z",
     "article": {"path": "article.md", "sha256": "…", "char_count": 5231},
     "kb": {"name": "python-http-demo", "version": "2026.11", "manifest_sha256": "…"},
     "models": {"judge": "deepseek-v4-pro", "verifier": "deepseek-v4-pro", "judge_effort": "none", "verifier_effort": "low"},
-    "prompt_version": "2026-11-15.1",
-    "code_version": "0.2.2"
+    "retrieval": {"mode": "hybrid", "embedding_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"},
+    "prompt_version": "2026-11-21.1",
+    "code_version": "0.3.0"
   },
   "summary": {"claims_total": 42, "supported": 18, "conflict": 3, "uncertain": 21, "unverified": 7},
   "sentences": [
@@ -418,6 +492,16 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 
 剩余两处分歧均为保守的「存疑」，没有假支持：`argparse-article-017`（`-h/--help` 默认自动添加；verifier 没有把签名里的 `add_help=True` 默认值连起来）与 `logging-article-020`（`basicConfig()` 默认级别；KB 只写了根 logger 默认 `WARNING`）。另有 1 条被抽取切碎的子句（`datetime.utcnow()` 的弃用说明）未匹配金标，属于抽取粒度问题。
 
+### v0.3 检索对比
+
+| 模式 | 同义转述准确率 | 可判定→存疑 | 假支持 |
+|---|---:|---:|---:|
+| BM25 | 95.0% | 6.7%（1/15） | 0 |
+| hybrid | 100.0% | 0.0% | 0 |
+| agent | 100.0% | 0.0% | 0 |
+
+20 条同义转述为 curated benchmark（非盲标）；200 条人工金标上 BM25/hybrid 均假支持 0。完整报告：[转述评测](docs/eval/v0.3-paraphrase-2026-11-21.md)、[BM25 金标](docs/eval/v0.3-bm25-gold-2026-11-21.md)、[hybrid 金标](docs/eval/v0.3-hybrid-gold-2026-11-21.md)。
+
 ## 模型与成本
 
 | 角色         | 模型                | 思考模式   | 说明                          |
@@ -431,6 +515,8 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 
 模型 ID 可能被供应商静默更新；运行元数据会记录供应商返回的模型标识，模型更新后需要重跑评测。详见 [ADR 0007](docs/adr/0007-deepseek-api-model-tiering.md)。
 
+v0.3 的 embedding 在本机计算，不产生额外 API 费用；Agent 模式会额外调用 flash 做查询规划，并最多进行 2 轮判定/校验，成本和延迟高于默认 BM25。默认 BM25 的成本不变。
+
 ## 局限
 
 - **闭世界**：KB 未覆盖的真实主张也会标「存疑」；这是设计选择，不是 bug。
@@ -439,6 +525,10 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 - **模型输出围栏**：模型偶尔会在 `json_schema` 模式下仍包一层 Markdown 代码围栏。provider 会在解析前剥离围栏，但随后仍走严格 schema 与证据闸门，不放宽结论。
 - **HTML 偏移**：引用指向抽取后的规范化文本，不是原始 DOM。
 - **中文分词**：jieba 可能切碎英文标识符；检索式抽取会保留 API 名、版本号、数字的原样形式。
+- **向量索引依赖**：首次 `kb index --embed` 需下载约 220MB 本地 embedding 模型；国内网络建议 `HF_ENDPOINT=https://hf-mirror.com`；换模型必须重建索引。
+- **hybrid alpha**：默认 0.3 基于 20 条 curated 转述集；扩大到更大/更真实的数据集后可能需要重新调参。
+- **Agent 成本**：显式开启；额外查询规划与多轮判定/校验会增加延迟和模型调用，不适合默认全量开启。
+- **转述 benchmark**：20 条 curated case，不是人工盲标金标；不能替代 200 条门槛。
 - **金标规模**：200 条金标的统计置信度仍有限；更大规模（尤其是真实文章）需后续扩充。
 - **数据使用**：DeepSeek API 可能将输入用于训练；机密语料需显式覆盖或改用未来的本地 provider。
 
@@ -447,8 +537,9 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 | 版本 | 内容 |
 |---|---|
 | v0.1.0 | 200 条门槛通过；wheel/sdist 已发布 |
-| v0.2.2 | FastAPI 后端 + React / TypeScript 前端已完成；可选 embedding/向量库与 LangChain 仍按需引入 |
-| 后续 | PDF/DOCX、HTML 文档站抓取、多跳综合、CI 门禁模式、英文报告 |
+| v0.2.2 | FastAPI 后端 + React / TypeScript 前端已完成 |
+| v0.3.0 | 本地向量混合检索 + 可控 Agent 多轮检索已完成；默认 BM25；LangChain 仍未引入 |
+| 后续 | 多跳/跨文档综合、PDF/DOCX、HTML 文档站抓取、API 认证、持久化队列、批量审核、CI 门禁 |
 
 ## 架构决策记录（ADR）
 
@@ -468,6 +559,8 @@ reviewpilot eval --gold eval/gold --kb kb/demo
 | [0012](docs/adr/0012-output-contract.md) | 输出契约与退出码 |
 | [0013](docs/adr/0013-web-api-job-model.md) | Web API 边界与单进程作业模型 |
 | [0014](docs/adr/0014-frontend-contract.md) | 前端技术栈与结果展示契约 |
+| [0015](docs/adr/0015-hybrid-retrieval.md) | 本地向量索引与 BM25 混合检索 |
+| [0016](docs/adr/0016-controlled-retrieval-agent.md) | 可控多轮检索 Agent |
 
 ## 开发
 
@@ -477,11 +570,12 @@ ReviewPilot/
 ├── src/reviewpilot_api/   # FastAPI 后端、作业队列、KB registry
 ├── web/                   # React + TypeScript + Vite 前端
 ├── tests/                 # pytest，默认不触网
-├── docs/adr/              # 14 篇架构决策记录
+├── docs/adr/              # 16 篇架构决策记录
 ├── docs/eval/             # 归档的评测报告
 ├── eval/gold/             # 200 条人工盲标金标
+├── eval/paraphrase/       # 20 条同义转述 benchmark
 ├── examples/              # 可复现的 demo 文章
-├── scripts/               # 盲标与标注表生成脚本
+├── scripts/               # 盲标、转述评测脚本
 ├── kb/demo/               # 示例知识库
 ├── pyproject.toml
 ├── CHANGELOG.md
@@ -499,7 +593,7 @@ src/reviewpilot/
 ├── ingest/          # Markdown/HTML/TXT 解析与 manifest
 ├── index/           # 切块、FTS5 索引与 BM25 检索
 ├── claims/          # 句子切分、主张抽取与逐字锚定
-├── retrieve/        # 查询构造（预留）
+├── retrieve/        # embedding、混合检索与 Agent 查询规划
 ├── judge/           # 判定、独立校验、三道闸门
 └── report/          # result.json / report.md / trace
 

@@ -19,20 +19,21 @@ from reviewpilot.domain import (
     Claim,
     KbMeta,
     ModelMeta,
+    RetrievalMeta,
     RunMeta,
     Summary,
     Unverified,
 )
-from reviewpilot.index.fts import search_index
 from reviewpilot.ingest.blocks import Document
 from reviewpilot.ingest.html import parse_html
 from reviewpilot.ingest.manifest import load_manifest
 from reviewpilot.ingest.markdown import parse_markdown
 from reviewpilot.ingest.text import parse_text
-from reviewpilot.judge.judge import judge_claim
 from reviewpilot.llm.provider import LLMProvider
 from reviewpilot.prompts import PROMPT_VERSION
 from reviewpilot.report.writer import write_outputs
+from reviewpilot.retrieve.embedder import Embedder, FastEmbedder
+from reviewpilot.retrieve.service import verify_claim
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class CheckOptions:
     provider: LLMProvider
     store_article: bool = True
     concurrency: int = 8
+    embedder: Embedder | None = None
 
 
 def load_article(path: Path) -> Document:
@@ -93,6 +95,11 @@ def run_check(options: CheckOptions) -> tuple[CheckResult, Path]:
     )
     anchored, unverified = anchor_claims(article, sentences, extraction)
 
+    retrieval_mode = options.config.retrieval.mode
+    embedder = options.embedder
+    if retrieval_mode in {"hybrid", "agent"} and embedder is None:
+        embedder = FastEmbedder(options.config.retrieval.embedding_model)
+
     trace: list[dict] = [
         {
             "event": "extraction",
@@ -100,13 +107,29 @@ def run_check(options: CheckOptions) -> tuple[CheckResult, Path]:
             "claims": len(anchored),
             "unverified": len(unverified),
             "usage": extraction_usage,
+            "retrieval_mode": retrieval_mode,
+            "embedding_model": (
+                options.config.retrieval.embedding_model
+                if retrieval_mode != "bm25"
+                else ""
+            ),
         }
     ]
 
     def judge_one(item: AnchoredClaim):
-        retrieved = search_index(options.kb_dir, item.quote, limit=6)
-        outcome = judge_claim(options.provider, item, retrieved, options.config.models)
-        return item, retrieved, outcome
+        verification = verify_claim(
+            options.provider,
+            item,
+            options.kb_dir,
+            options.config,
+            embedder,
+        )
+        return (
+            item,
+            verification.chunks,
+            verification.outcome,
+            verification.events,
+        )
 
     judged = []
     if options.concurrency > 1 and len(anchored) > 1:
@@ -121,7 +144,7 @@ def run_check(options: CheckOptions) -> tuple[CheckResult, Path]:
 
     claims: list[Claim] = []
     sentence_claim_ids: dict[str, list[str]] = {}
-    for index, (item, retrieved, outcome) in enumerate(judged, start=1):
+    for index, (item, retrieved, outcome, retrieval_events) in enumerate(judged, start=1):
         claim_id = f"c{index}"
         claims.append(
             Claim(
@@ -146,6 +169,7 @@ def run_check(options: CheckOptions) -> tuple[CheckResult, Path]:
                 "verdict": outcome.verdict,
                 "gates": outcome.gates,
                 "retrieved": [chunk["chunk_id"] for chunk in retrieved],
+                "retrieval_events": retrieval_events,
                 "usage": outcome.usage,
             }
         )
@@ -180,6 +204,14 @@ def run_check(options: CheckOptions) -> tuple[CheckResult, Path]:
                 verifier=options.config.models.verifier,
                 judge_effort=options.config.models.judge_effort,
                 verifier_effort=options.config.models.verifier_effort,
+            ),
+            retrieval=RetrievalMeta(
+                mode=retrieval_mode,
+                embedding_model=(
+                    options.config.retrieval.embedding_model
+                    if retrieval_mode != "bm25"
+                    else ""
+                ),
             ),
             prompt_version=PROMPT_VERSION,
             code_version=__version__,

@@ -21,6 +21,7 @@ from typing import Callable
 from reviewpilot.config import AppConfig
 from reviewpilot.llm.provider import DeepSeekProvider, LLMProvider
 from reviewpilot.pipeline import CheckOptions, run_check
+from reviewpilot.retrieve.embedder import Embedder, FastEmbedder
 from reviewpilot_api.registry import KbRegistry
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ class Job:
     kb_id: str
     allow_confidential: bool
     input_path: Path
+    retrieval_mode: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: str | None = None
@@ -61,12 +63,16 @@ class JobManager:
         config: AppConfig,
         registry: KbRegistry,
         provider_factory: ProviderFactory | None = None,
+        embedder_factory: Callable[[], Embedder] | None = None,
     ) -> None:
         self.runs_dir = runs_dir.resolve()
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.config = config
         self.registry = registry
         self.provider_factory: ProviderFactory = provider_factory or DeepSeekProvider
+        self.embedder_factory: Callable[[], Embedder] = (
+            embedder_factory or (lambda: FastEmbedder())
+        )
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._queue: queue.Queue[str | None] = queue.Queue()
@@ -92,6 +98,7 @@ class JobManager:
         article_name: str,
         kb_id: str,
         allow_confidential: bool,
+        retrieval_mode: str | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job_dir = self.runs_dir / "_jobs" / job_id
@@ -112,6 +119,7 @@ class JobManager:
             kb_id=kb_id,
             allow_confidential=allow_confidential,
             input_path=input_path,
+            retrieval_mode=retrieval_mode,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -155,15 +163,30 @@ class JobManager:
         try:
             provider = self.provider_factory()
             kb_dir = self.registry.resolve(job.kb_id)
+            config = self.config
+            if job.retrieval_mode and job.retrieval_mode != config.retrieval.mode:
+                config = config.model_copy(
+                    update={
+                        "retrieval": config.retrieval.model_copy(
+                            update={"mode": job.retrieval_mode}
+                        )
+                    }
+                )
+            embedder = (
+                self.embedder_factory()
+                if config.retrieval.mode != "bm25"
+                else None
+            )
             result, run_dir = run_check(
                 CheckOptions(
                     article_path=job.input_path,
                     kb_dir=kb_dir,
                     out_dir=self.runs_dir,
-                    config=self.config,
+                    config=config,
                     provider=provider,
                     store_article=True,
-                    concurrency=self.config.concurrency,
+                    concurrency=config.concurrency,
+                    embedder=embedder,
                 )
             )
             self._update(

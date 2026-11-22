@@ -23,6 +23,7 @@ from reviewpilot.ingest.loader import load_document
 from reviewpilot.ingest.manifest import load_manifest
 from reviewpilot.llm.provider import LLMProvider
 from reviewpilot.pipeline import CheckOptions, run_check
+from reviewpilot.retrieve.embedder import Embedder, FastEmbedder
 
 ALLOWED_VERDICTS = {"supported", "conflict", "uncertain", "non_claim"}
 CHECKABLE = {"supported", "conflict", "uncertain"}
@@ -184,6 +185,7 @@ def compute_case_metrics(
     matches, ungraded = match_claims(case.claims, result.claims)
     false_support = 0
     ungraded_support = 0
+    subclaim_support = 0
     matched_checkable = 0
     missed_checkable = 0
     supported_total = 0
@@ -191,6 +193,21 @@ def compute_case_metrics(
     conflict_total = 0
     conflict_hit = 0
     mismatches: list[dict[str, Any]] = []
+
+    def overlapping_gold(system: Claim):
+        candidates = []
+        for gold in case.claims:
+            overlap = _overlap(
+                gold.char_start or 0,
+                gold.char_end or 0,
+                system.char_start,
+                system.char_end,
+            )
+            if overlap > 0:
+                candidates.append((overlap, gold))
+        if not candidates:
+            return None
+        return max(candidates, key=lambda item: item[0])[1]
 
     for gold in case.claims:
         system = matches.get(gold.id)
@@ -261,6 +278,33 @@ def compute_case_metrics(
             )
 
     for system in ungraded:
+        overlapping = overlapping_gold(system)
+        # A gold sentence may be split into several atomic system claims. If
+        # the gold claim is already matched and the extra claim supports the
+        # same supported sentence, it is a sub-claim, not an ungraded support.
+        if overlapping is not None and overlapping.id in matches:
+            if (
+                system.verdict == "supported"
+                and overlapping.human_verdict == "supported"
+            ):
+                subclaim_support += 1
+                continue
+            if (
+                system.verdict == "supported"
+                and overlapping.human_verdict in {"uncertain", "conflict", "non_claim"}
+            ):
+                false_support += 1
+                mismatches.append(
+                    {
+                        "type": "false_support",
+                        "gold_id": overlapping.id,
+                        "gold_quote": overlapping.quote,
+                        "human_verdict": overlapping.human_verdict,
+                        "system_verdict": system.verdict,
+                        "system_quote": system.quote,
+                    }
+                )
+                continue
         if system.verdict == "supported":
             ungraded_support += 1
             mismatches.append(
@@ -311,6 +355,7 @@ def compute_case_metrics(
         "matched": len(matches),
         "false_support": false_support,
         "ungraded_support": ungraded_support,
+        "subclaim_support": subclaim_support,
         "missed_checkable": missed_checkable,
         "matched_checkable": matched_checkable,
         "checkable_total": checkable_total,
@@ -335,6 +380,7 @@ def aggregate_metrics(case_metrics: list[dict[str, Any]]) -> dict[str, Any]:
         "matched",
         "false_support",
         "ungraded_support",
+        "subclaim_support",
         "missed_checkable",
         "matched_checkable",
         "checkable_total",
@@ -422,6 +468,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
         f"| 匹配 | {aggregate['matched']} |",
         f"| 假支持 | {aggregate['false_support']} |",
         f"| 未匹配的支持 | {aggregate['ungraded_support']} |",
+        f"| 已覆盖子主张支持 | {aggregate.get('subclaim_support', 0)} |",
         f"| 漏掉的可判定主张 | {aggregate['missed_checkable']} |",
         f"| 支持一致率 | {aggregate['supported_agreement']:.1%} "
         f"({aggregate['supported_agreed']}/{aggregate['supported_total']}) |",
@@ -480,9 +527,12 @@ def run_eval(
     config: AppConfig,
     provider: LLMProvider,
     out_dir: Path | None = None,
+    embedder: Embedder | None = None,
 ) -> tuple[dict[str, Any], Path, bool]:
     cases = load_gold_cases(gold_dir)
     doc_texts, kb_meta = _load_kb_documents(kb_dir)
+    if config.retrieval.mode != "bm25" and embedder is None:
+        embedder = FastEmbedder(config.retrieval.embedding_model)
     now = datetime.now(timezone.utc)
     eval_dir = (out_dir or Path("eval/runs")) / now.strftime("%Y%m%dT%H%M%SZ")
     eval_dir.mkdir(parents=True, exist_ok=True)
@@ -497,6 +547,7 @@ def run_eval(
                 config=config,
                 provider=provider,
                 concurrency=config.concurrency,
+                embedder=embedder,
             )
         )
         metrics = compute_case_metrics(case, result, doc_texts)

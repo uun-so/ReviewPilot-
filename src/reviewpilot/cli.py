@@ -18,10 +18,11 @@ from dotenv import load_dotenv
 from reviewpilot import __version__
 from reviewpilot.config import load_config, stricter_sensitivity
 from reviewpilot.eval import EvalError, run_eval
-from reviewpilot.index.fts import build_index, inspect_index
+from reviewpilot.index.fts import EmbeddingIndexError, build_index, inspect_index
 from reviewpilot.ingest.manifest import ManifestError, load_manifest
 from reviewpilot.llm.provider import DeepSeekProvider, LLMError
 from reviewpilot.pipeline import CheckOptions, run_check
+from reviewpilot.retrieve.embedder import EmbeddingError, FastEmbedder
 
 
 def _configure_console() -> None:
@@ -100,15 +101,32 @@ def main(
 def kb_index(
     kb: Annotated[Optional[Path], typer.Option("--kb", "-k", help="知识库目录。")] = None,
     config: Annotated[Optional[Path], typer.Option("--config", help="配置文件路径。")] = None,
+    embed: Annotated[
+        bool,
+        typer.Option("--embed", help="同时构建本地向量索引（v0.3 混合/Agent 检索需要）。"),
+    ] = False,
 ) -> None:
-    """校验 manifest 并重建 FTS5 索引。"""
+    """校验 manifest 并重建 FTS5 索引；可选 --embed 构建向量索引。"""
     try:
-        stats = build_index(_resolve_kb(kb, config))
-    except (ManifestError, FileNotFoundError, ValueError, OSError, sqlite3.Error) as exc:
+        app_config = load_config(config)
+        embedder = (
+            FastEmbedder(app_config.retrieval.embedding_model) if embed else None
+        )
+        stats = build_index(_resolve_kb(kb, config), embedder=embedder)
+    except (
+        ManifestError,
+        FileNotFoundError,
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        EmbeddingError,
+    ) as exc:
         typer.secho(f"索引失败：{exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=3) from exc
 
     typer.echo(f"索引完成：{stats.documents} 篇文档，{stats.chunks} 个块")
+    if embed:
+        typer.echo(f"向量：{stats.vectors} 条（{stats.embedding_model}，{stats.embedding_dim} 维）")
     typer.echo(
         f"manifest：{stats.manifest_name} {stats.manifest_version}"
         f"（{stats.sensitivity}）"
@@ -138,6 +156,9 @@ def kb_inspect(
         "sensitivity",
         "built_at",
         "tokenizer",
+        "embedding_model",
+        "embedding_dim",
+        "vector_count",
     ):
         value = inspection.meta.get(key)
         if value is not None:
@@ -162,6 +183,14 @@ def check(
         int,
         typer.Option("--concurrency", min=1, max=64, help="并发模型请求数。"),
     ] = 4,
+    retrieval: Annotated[
+        Optional[str],
+        typer.Option("--retrieval", help="检索模式：bm25 | hybrid | agent。"),
+    ] = None,
+    embedding_model: Annotated[
+        Optional[str],
+        typer.Option("--embedding-model", help="本地 embedding 模型名。"),
+    ] = None,
 ) -> None:
     """核验一篇文章，输出 report.md 与 result.json。"""
     if not article.exists() or not article.is_file():
@@ -170,6 +199,24 @@ def check(
 
     try:
         app_config = load_config(config)
+        requested_mode = retrieval or app_config.retrieval.mode
+        if requested_mode not in {"bm25", "hybrid", "agent"}:
+            typer.secho(
+                "--retrieval 必须是 bm25、hybrid 或 agent",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=3)
+        retrieval_config = app_config.retrieval.model_copy(
+            update={"mode": requested_mode}
+        )
+        if embedding_model:
+            retrieval_config = retrieval_config.model_copy(
+                update={"embedding_model": embedding_model}
+            )
+        app_config = app_config.model_copy(
+            update={"retrieval": retrieval_config}
+        )
         kb_dir = _resolve_kb(kb, config)
         manifest = load_manifest(kb_dir)
         effective = stricter_sensitivity(
@@ -189,6 +236,11 @@ def check(
             "数据边界：发送文章全文 + 检索到的 KB 片段到 DeepSeek；"
             f"KB 不整库上传；敏感级别 {effective}。"
         )
+        if app_config.retrieval.mode != "bm25":
+            typer.echo(
+                f"检索模式：{app_config.retrieval.mode}（本地 embedding："
+                f"{app_config.retrieval.embedding_model}）"
+            )
         result, run_dir = run_check(
             CheckOptions(
                 article_path=article,
@@ -200,7 +252,16 @@ def check(
                 concurrency=concurrency,
             )
         )
-    except (ManifestError, FileNotFoundError, LLMError, ValueError, OSError, sqlite3.Error) as exc:
+    except (
+        ManifestError,
+        FileNotFoundError,
+        LLMError,
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        EmbeddingError,
+        EmbeddingIndexError,
+    ) as exc:
         typer.secho(f"核验失败：{exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=3) from exc
 
@@ -231,6 +292,14 @@ def eval_gold(
         int,
         typer.Option("--concurrency", min=1, max=64, help="并发模型请求数。"),
     ] = 4,
+    retrieval: Annotated[
+        Optional[str],
+        typer.Option("--retrieval", help="检索模式：bm25 | hybrid | agent。"),
+    ] = None,
+    embedding_model: Annotated[
+        Optional[str],
+        typer.Option("--embedding-model", help="本地 embedding 模型名。"),
+    ] = None,
     allow_confidential: Annotated[
         bool,
         typer.Option("--allow-confidential", help="允许将 internal/confidential 语料发送到云端。"),
@@ -240,6 +309,24 @@ def eval_gold(
     try:
         app_config = load_config(config)
         app_config = app_config.model_copy(update={"concurrency": concurrency})
+        requested_mode = retrieval or app_config.retrieval.mode
+        if requested_mode not in {"bm25", "hybrid", "agent"}:
+            typer.secho(
+                "--retrieval 必须是 bm25、hybrid 或 agent",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=3)
+        retrieval_config = app_config.retrieval.model_copy(
+            update={"mode": requested_mode}
+        )
+        if embedding_model:
+            retrieval_config = retrieval_config.model_copy(
+                update={"embedding_model": embedding_model}
+            )
+        app_config = app_config.model_copy(
+            update={"retrieval": retrieval_config}
+        )
         kb_dir = _resolve_kb(kb, config)
         manifest = load_manifest(kb_dir)
         effective = stricter_sensitivity(
@@ -259,6 +346,11 @@ def eval_gold(
             "数据边界：发送文章全文 + 检索到的 KB 片段到 DeepSeek；"
             f"KB 不整库上传；敏感级别 {effective}。"
         )
+        if app_config.retrieval.mode != "bm25":
+            typer.echo(
+                f"检索模式：{app_config.retrieval.mode}（本地 embedding："
+                f"{app_config.retrieval.embedding_model}）"
+            )
         report, eval_dir, passed = run_eval(
             gold,
             kb_dir,
@@ -266,7 +358,17 @@ def eval_gold(
             provider,
             out or Path("eval/runs"),
         )
-    except (EvalError, ManifestError, FileNotFoundError, LLMError, ValueError, OSError, sqlite3.Error) as exc:
+    except (
+        EvalError,
+        ManifestError,
+        FileNotFoundError,
+        LLMError,
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        EmbeddingError,
+        EmbeddingIndexError,
+    ) as exc:
         typer.secho(f"评测失败：{exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=3) from exc
 

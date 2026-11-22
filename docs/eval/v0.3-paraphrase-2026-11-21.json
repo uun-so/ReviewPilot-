@@ -1,0 +1,652 @@
+{
+  "created_at": "2026-11-21T03:51:08+00:00",
+  "kb": "D:\\ReviewPilot\\kb\\demo",
+  "cases": 20,
+  "modes": [
+    {
+      "mode": "bm25",
+      "total": 20,
+      "correct": 19,
+      "accuracy": 0.95,
+      "false_support": 0,
+      "decidable_false_uncertain": 1,
+      "decidable_false_uncertain_rate": 0.06666666666666667,
+      "supported_agreement": 0.8888888888888888,
+      "conflict_recall": 1.0,
+      "avg_rounds": 1.0,
+      "avg_queries": 1.0,
+      "results": [
+        {
+          "id": "p01",
+          "claim": "JSON 序列化默认会把非英文字符写成反斜杠 u 加四位十六进制。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX，这直接支持主张中“默认会把非英文字符写成反斜杠 u 加四位十六进制”的描述。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 6.52
+        },
+        {
+          "id": "p02",
+          "claim": "若要 JSON 结果保留中文本身，应关闭 ASCII 转义。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True 时非 ASCII 字符会被转义为 \\uXXXX，设为 False 可以保留非 ASCII 字符的原文。中文属于非 ASCII 字符，因此关闭 ASCII 转义（ensure_ascii=False）可保留中文本身，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 5.58
+        },
+        {
+          "id": "p03",
+          "claim": "连接对象未显式设置等待上限时，会退回系统级默认值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 HTTPConnection 的 timeout 未指定时使用 socket.getdefaulttimeout() 的全局默认值，这直接支持“连接对象未显式设置等待上限时，会退回系统级默认值”的主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 7.78
+        },
+        {
+          "id": "p04",
+          "claim": "按模式查找路径时只扫描当前层级，不会深入下层。",
+          "expected": "supported",
+          "verdict": "uncertain",
+          "reason": "独立校验未确认该结论（verifier_disagrees）：主张未指明是 Path.glob 还是 Path.rglob。证据说明 glob 非递归、rglob 递归，因此无法确定主张所指范围；若指所有按模式查找则与 rglob 冲突，若仅指 glob 则支持，证据不足以唯一判定。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 9.85
+        },
+        {
+          "id": "p05",
+          "claim": "建立目录时默认不会顺手创建缺失的上层目录。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确给出 Path.mkdir 的签名 parents=False，并说明 parents=True 才会创建父目录；因此默认情况下不会创建缺失的上层目录，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.75
+        },
+        {
+          "id": "p06",
+          "claim": "读取当前时间且不传时区时，得到本地无时区值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 datetime.now(tz=None) 在 tz=None 时返回本地 naive 时间，直接支持“读取当前时间且不传时区时，得到本地无时区值”。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.53
+        },
+        {
+          "id": "p07",
+          "claim": "日志根组件默认只放行警告及以上严重级别。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明根 logger 的默认级别是 WARNING，即默认只放行警告及以上严重级别，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.68
+        },
+        {
+          "id": "p08",
+          "claim": "命令行解析失败时，程序以状态码二退出。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明参数错误时 argparse 以状态码 2 退出，直接支持“命令行解析失败时，程序以状态码二退出”的主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.6
+        },
+        {
+          "id": "p09",
+          "claim": "反序列化接口能直接处理二进制字节序列和可变字节数组。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段在解码部分明确说明 json.loads 的 s 参数可以是 str、bytes 或 bytearray，因此反序列化接口能直接处理二进制字节序列（bytes）和可变字节数组（bytearray）。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.87
+        },
+        {
+          "id": "p10",
+          "claim": "JSON 默认把中文原样写出，不做任何转义。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX；因此 JSON 默认不会把中文原样写出，而是会转义，直接反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.58
+        },
+        {
+          "id": "p11",
+          "claim": "连接对象的等待上限以千分之一秒计。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 timeout 的单位是秒，而主张称等待上限以千分之一秒计，两者对同一属性的单位给出不同具体值，因此构成冲突。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.28
+        },
+        {
+          "id": "p12",
+          "claim": "流处理器默认写到控制台标准输出。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 StreamHandler 默认写入 stderr，而主张称默认写到控制台标准输出（stdout），两者对同一默认输出目标给出了不同的具体值，因此构成冲突。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.37
+        },
+        {
+          "id": "p13",
+          "claim": "argparse 的布尔开关 store_true 默认打开。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 action='store_true' 默认 False，出现时才设为 True，因此主张“store_true 默认打开”被直接反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.71
+        },
+        {
+          "id": "p14",
+          "claim": "后缀字段的结果不含点号。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 Path.suffix 包含点号，例如 .txt，因此“后缀字段的结果不含点号”这一主张被直接反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.98
+        },
+        {
+          "id": "p15",
+          "claim": "utcnow 返回带时区信息的 UTC 时间。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 datetime.utcnow() 返回 naive UTC 时间，而主张称其返回带时区信息的 UTC 时间，二者对同一属性（是否带时区信息）给出不同描述，因此构成冲突。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.1
+        },
+        {
+          "id": "p16",
+          "claim": "json 模块允许在 JSON 文本中使用注释。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段介绍了 json 模块的编码与解码功能，但未提及 JSON 文本中是否允许使用注释。因此无法判断该主张是否被支持或反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.44
+        },
+        {
+          "id": "p17",
+          "claim": "Path.walk 是 Python 3.12 新增的。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "提供的片段只涉及 datetime 模块，完全没有提到 Path.walk 或 pathlib，因此无法判断该主张是否成立。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 0.96
+        },
+        {
+          "id": "p18",
+          "claim": "logging 默认输出 JSON 格式。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段只描述了 json 模块的编码与解码功能，完全没有提到 logging 模块或其默认输出格式，因此无法支持或反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.69
+        },
+        {
+          "id": "p19",
+          "claim": "argparse 比 click 更快。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段只介绍了 argparse 的功能和 API，没有提到 click，也没有任何性能比较或速度数据，因此无法判断 argparse 是否比 click 更快。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 2.05
+        },
+        {
+          "id": "p20",
+          "claim": "datetime 的 fold 属性用于夏令时。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段中完全没有提到 fold 属性，也没有提到夏令时，因此无法支持或反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.23
+        }
+      ]
+    },
+    {
+      "mode": "hybrid",
+      "total": 20,
+      "correct": 20,
+      "accuracy": 1.0,
+      "false_support": 0,
+      "decidable_false_uncertain": 0,
+      "decidable_false_uncertain_rate": 0.0,
+      "supported_agreement": 1.0,
+      "conflict_recall": 1.0,
+      "avg_rounds": 1.0,
+      "avg_queries": 1.0,
+      "results": [
+        {
+          "id": "p01",
+          "claim": "JSON 序列化默认会把非英文字符写成反斜杠 u 加四位十六进制。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX，这直接支持主张中“默认会把非英文字符写成反斜杠 u 加四位十六进制”的描述。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 5.43
+        },
+        {
+          "id": "p02",
+          "claim": "若要 JSON 结果保留中文本身，应关闭 ASCII 转义。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True 时非 ASCII 字符会被转义为 \\uXXXX，设为 False 可以保留非 ASCII 字符的原文。中文属于非 ASCII 字符，因此关闭 ASCII 转义（ensure_ascii=False）可保留中文本身，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.4
+        },
+        {
+          "id": "p03",
+          "claim": "连接对象未显式设置等待上限时，会退回系统级默认值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 HTTPConnection 的 timeout 参数未指定时，使用 socket.getdefaulttimeout() 的全局默认值，这直接支持“连接对象未显式设置等待上限时，会退回系统级默认值”的主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.49
+        },
+        {
+          "id": "p04",
+          "claim": "按模式查找路径时只扫描当前层级，不会深入下层。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 Path.glob(pattern) 按模式匹配路径且非递归，而 Path.rglob(pattern) 才是递归匹配，因此“按模式查找路径时只扫描当前层级，不会深入下层”被直接支持。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.97
+        },
+        {
+          "id": "p05",
+          "claim": "建立目录时默认不会顺手创建缺失的上层目录。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确给出 Path.mkdir 的签名 parents=False，并说明 parents=True 才会创建父目录；因此默认情况下不会顺手创建缺失的上层目录，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.45
+        },
+        {
+          "id": "p06",
+          "claim": "读取当前时间且不传时区时，得到本地无时区值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 datetime.now(tz=None) 在 tz=None 时返回本地 naive 时间，直接支持“读取当前时间且不传时区时，得到本地无时区值”。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.75
+        },
+        {
+          "id": "p07",
+          "claim": "日志根组件默认只放行警告及以上严重级别。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明根 logger 的默认级别是 WARNING，即默认只放行警告及以上严重级别，直接支持该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.94
+        },
+        {
+          "id": "p08",
+          "claim": "命令行解析失败时，程序以状态码二退出。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明参数错误时 argparse 以状态码 2 退出，直接支持“命令行解析失败时程序以状态码二退出”的主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.77
+        },
+        {
+          "id": "p09",
+          "claim": "反序列化接口能直接处理二进制字节序列和可变字节数组。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段在解码部分明确说明 json.loads 的 s 参数可以是 str、bytes 或 bytearray，因此反序列化接口能直接处理二进制字节序列（bytes）和可变字节数组（bytearray）。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 5.27
+        },
+        {
+          "id": "p10",
+          "claim": "JSON 默认把中文原样写出，不做任何转义。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX；因此 JSON 默认不会把中文原样写出，而是会转义，直接反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.04
+        },
+        {
+          "id": "p11",
+          "claim": "连接对象的等待上限以千分之一秒计。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 timeout 的单位为秒，而主张称等待上限以千分之一秒计，两者对同一属性给出了不同的具体单位，构成直接冲突。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 4.31
+        },
+        {
+          "id": "p12",
+          "claim": "流处理器默认写到控制台标准输出。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 StreamHandler 默认写入 stderr，而主张称默认写到控制台标准输出（stdout），两者对同一默认输出目标给出了不同的具体值，因此构成冲突。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.1
+        },
+        {
+          "id": "p13",
+          "claim": "argparse 的布尔开关 store_true 默认打开。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 action='store_true' 默认 False，出现时才设为 True，因此“默认打开”这一主张被直接反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.77
+        },
+        {
+          "id": "p14",
+          "claim": "后缀字段的结果不含点号。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 Path.suffix 包含点号，例如 .txt，因此“后缀字段的结果不含点号”这一主张被直接反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.67
+        },
+        {
+          "id": "p15",
+          "claim": "utcnow 返回带时区信息的 UTC 时间。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 datetime.utcnow() 返回 naive UTC 时间，而主张称其返回带时区信息的 UTC 时间，二者直接矛盾。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 3.58
+        },
+        {
+          "id": "p16",
+          "claim": "json 模块允许在 JSON 文本中使用注释。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段介绍了 json 模块的编码与解码函数及其参数，但完全没有提到 JSON 文本中是否允许使用注释。因此无法判断该主张是否被支持或反驳。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.35
+        },
+        {
+          "id": "p17",
+          "claim": "Path.walk 是 Python 3.12 新增的。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "提供的片段只涉及 datetime 模块，完全没有提到 Path.walk 或 pathlib，因此无法判断该主张是否成立。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.62
+        },
+        {
+          "id": "p18",
+          "claim": "logging 默认输出 JSON 格式。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段描述的是 json 模块的编码与解码功能，并未提及 logging 模块或其默认输出格式，因此无法支持或反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.43
+        },
+        {
+          "id": "p19",
+          "claim": "argparse 比 click 更快。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段只介绍了 argparse 的功能和 API，没有提到 click，也没有任何性能比较或速度数据，因此无法判断 argparse 是否比 click 更快。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.84
+        },
+        {
+          "id": "p20",
+          "claim": "datetime 的 fold 属性用于夏令时。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段没有提到 fold 属性，也没有说明 fold 与夏令时的关系，因此无法支持或反驳该主张。",
+          "rounds": 1,
+          "queries": 1,
+          "elapsed_seconds": 1.3
+        }
+      ]
+    },
+    {
+      "mode": "agent",
+      "total": 20,
+      "correct": 20,
+      "accuracy": 1.0,
+      "false_support": 0,
+      "decidable_false_uncertain": 0,
+      "decidable_false_uncertain_rate": 0.0,
+      "supported_agreement": 1.0,
+      "conflict_recall": 1.0,
+      "avg_rounds": 1.25,
+      "avg_queries": 3.75,
+      "results": [
+        {
+          "id": "p01",
+          "claim": "JSON 序列化默认会把非英文字符写成反斜杠 u 加四位十六进制。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX，这直接支持主张中“默认会把非英文字符写成反斜杠 u 加四位十六进制”的描述。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.88
+        },
+        {
+          "id": "p02",
+          "claim": "若要 JSON 结果保留中文本身，应关闭 ASCII 转义。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 ensure_ascii 默认为 True 时非 ASCII 字符会被转义为 \\uXXXX，设为 False 可以保留非 ASCII 字符的原文。中文属于非 ASCII 字符，因此关闭 ASCII 转义（ensure_ascii=False）可保留中文本身，直接支持该主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.86
+        },
+        {
+          "id": "p03",
+          "claim": "连接对象未显式设置等待上限时，会退回系统级默认值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 HTTPConnection 的 timeout 参数未指定时使用 socket.getdefaulttimeout() 的全局默认值，这直接支持“连接对象未显式设置等待上限时，会退回系统级默认值”的主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 19.26
+        },
+        {
+          "id": "p04",
+          "claim": "按模式查找路径时只扫描当前层级，不会深入下层。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 Path.glob(pattern) 按模式匹配路径且非递归，而 Path.rglob(pattern) 才是递归匹配，因此“按模式查找路径时只扫描当前层级，不会深入下层”被直接支持。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.31
+        },
+        {
+          "id": "p05",
+          "claim": "建立目录时默认不会顺手创建缺失的上层目录。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确给出 Path.mkdir 的签名 parents=False，并说明 parents=True 才会创建父目录；因此默认情况下不会创建缺失的上层目录，直接支持该主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 5.51
+        },
+        {
+          "id": "p06",
+          "claim": "读取当前时间且不传时区时，得到本地无时区值。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明 datetime.now(tz=None) 在 tz=None 时返回本地 naive 时间，直接支持“读取当前时间且不传时区时，得到本地无时区值”。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 5.21
+        },
+        {
+          "id": "p07",
+          "claim": "日志根组件默认只放行警告及以上严重级别。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明根 logger 的默认级别是 WARNING，即默认只放行警告及以上严重级别，直接支持该主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.34
+        },
+        {
+          "id": "p08",
+          "claim": "命令行解析失败时，程序以状态码二退出。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段明确说明参数错误时 argparse 以状态码 2 退出，直接支持“命令行解析失败时，程序以状态码二退出”的主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 5.21
+        },
+        {
+          "id": "p09",
+          "claim": "反序列化接口能直接处理二进制字节序列和可变字节数组。",
+          "expected": "supported",
+          "verdict": "supported",
+          "reason": "片段在解码部分明确说明 json.loads 的 s 参数可以是 str、bytes 或 bytearray，因此反序列化接口能直接处理二进制字节序列（bytes）和可变字节数组（bytearray）。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 5.06
+        },
+        {
+          "id": "p10",
+          "claim": "JSON 默认把中文原样写出，不做任何转义。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 ensure_ascii 默认为 True，且为 True 时非 ASCII 字符会被转义为 \\uXXXX；中文属于非 ASCII 字符，因此默认情况下会被转义，而不是原样写出。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 5.12
+        },
+        {
+          "id": "p11",
+          "claim": "连接对象的等待上限以千分之一秒计。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "主张称连接对象的等待上限以千分之一秒计，但片段明确说明 timeout 的单位为秒，因此直接反驳该主张。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.18
+        },
+        {
+          "id": "p12",
+          "claim": "流处理器默认写到控制台标准输出。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 StreamHandler 默认写入 stderr，而主张称流处理器默认写到控制台标准输出（stdout），两者对同一默认输出目标给出了不同的具体值，因此构成冲突。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.65
+        },
+        {
+          "id": "p13",
+          "claim": "argparse 的布尔开关 store_true 默认打开。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 action='store_true' 默认 False，出现时才设为 True；主张称 store_true 默认打开，与片段给出的默认行为相反。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.53
+        },
+        {
+          "id": "p14",
+          "claim": "后缀字段的结果不含点号。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 Path.suffix 包含点号，例如 .txt，因此“后缀字段的结果不含点号”这一主张被直接反驳。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.57
+        },
+        {
+          "id": "p15",
+          "claim": "utcnow 返回带时区信息的 UTC 时间。",
+          "expected": "conflict",
+          "verdict": "conflict",
+          "reason": "片段明确说明 datetime.utcnow() 返回 naive UTC 时间，而主张称其返回带时区信息的 UTC 时间，二者对同一属性（是否带时区信息）给出不同陈述，因此构成冲突。",
+          "rounds": 1,
+          "queries": 3,
+          "elapsed_seconds": 4.85
+        },
+        {
+          "id": "p16",
+          "claim": "json 模块允许在 JSON 文本中使用注释。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段介绍了 json 模块的编码与解码功能，但未提及 JSON 文本中是否允许使用注释。没有提到不是反驳，因此证据不足。",
+          "rounds": 2,
+          "queries": 6,
+          "elapsed_seconds": 5.32
+        },
+        {
+          "id": "p17",
+          "claim": "Path.walk 是 Python 3.12 新增的。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "提供的片段中没有提到 Path.walk 方法，也没有说明它是否为 Python 3.12 新增。datetime 片段与 Path.walk 无关。因此无法支持或反驳该主张。",
+          "rounds": 2,
+          "queries": 6,
+          "elapsed_seconds": 5.34
+        },
+        {
+          "id": "p18",
+          "claim": "logging 默认输出 JSON 格式。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "提供的 logging 片段描述了 logger、handler、formatter 和配置接口，但没有提到默认输出格式为 JSON，也没有给出默认格式的具体内容。json 片段描述的是 json 模块的编码解码，与 logging 默认输出格式无关。因此证据不足以支持或反驳该主张。",
+          "rounds": 2,
+          "queries": 6,
+          "elapsed_seconds": 4.94
+        },
+        {
+          "id": "p19",
+          "claim": "argparse 比 click 更快。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段只介绍了 argparse 的功能和 API，没有提到 click，也没有任何关于性能或速度的比较信息，因此无法判断 argparse 是否比 click 更快。",
+          "rounds": 2,
+          "queries": 6,
+          "elapsed_seconds": 4.67
+        },
+        {
+          "id": "p20",
+          "claim": "datetime 的 fold 属性用于夏令时。",
+          "expected": "uncertain",
+          "verdict": "uncertain",
+          "reason": "片段中完全没有提到 fold 属性，也没有提到夏令时，因此无法判断该主张是否被支持或反驳。",
+          "rounds": 2,
+          "queries": 6,
+          "elapsed_seconds": 4.0
+        }
+      ]
+    }
+  ]
+}

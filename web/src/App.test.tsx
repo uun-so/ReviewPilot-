@@ -20,7 +20,7 @@ import App from "./App";
 
 const health: Health = {
   status: "ok",
-  version: "0.2.2",
+  version: "0.3.0",
   api_key_configured: true,
   kb_root: "kb",
   runs_dir: "runs",
@@ -30,6 +30,8 @@ const health: Health = {
     judge: "deepseek-v4-pro",
     verifier: "deepseek-v4-pro",
   },
+  retrieval_mode: "bm25",
+  embedding_model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
   max_article_chars: 200_000,
 };
 
@@ -42,6 +44,8 @@ const kbs: KbInfo[] = [
     indexed: true,
     documents: 6,
     chunks: 6,
+    vectors: 0,
+    embedding_model: "",
     error: null,
   },
 ];
@@ -71,8 +75,9 @@ const result: CheckResult = {
       judge_effort: "none",
       verifier_effort: "low",
     },
+    retrieval: { mode: "bm25", embedding_model: "" },
     prompt_version: "p",
-    code_version: "0.2.2",
+    code_version: "0.3.0",
   },
   summary,
   sentences: [
@@ -110,6 +115,7 @@ const baseJob = {
   finished_at: null,
   article_name: "article.md",
   kb: "demo",
+  retrieval_mode: "bm25",
   summary: null,
   error: null,
   result_url: null,

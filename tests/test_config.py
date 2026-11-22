@@ -8,6 +8,8 @@ def test_defaults() -> None:
     assert config.models.judge == "deepseek-v4-pro"
     assert config.models.verifier_effort == "low"
     assert config.concurrency == 4
+    assert config.retrieval.mode == "bm25"
+    assert config.retrieval.top_k == 6
 
 
 def test_missing_default_file_yields_defaults(tmp_path: Path, monkeypatch) -> None:

@@ -1,32 +1,38 @@
-"""SQLite FTS5 index build, inspection, and BM25 search.
+"""SQLite FTS5 + optional local-vector index and search.
 
-Chinese text is segmented with jieba before insertion because FTS5's built-in
-tokenizers treat a whole CJK run as one token (and trigram cannot match
-two-character queries). Tokens are stored space-separated; original chunk text
-is kept for display and evidence anchoring.
+BM25 remains the default. ``hybrid`` mode fuses BM25 and cosine-similarity
+rankings with weighted Reciprocal Rank Fusion (RRF); embeddings are stored as
+float32 BLOBs in the same SQLite index so retrieval stays local and
+reproducible. The embedding model is an explicit opt-in dependency.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import re
 import sqlite3
+import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 import jieba
 
 from reviewpilot.index.chunker import Chunk, chunk_document, estimate_tokens
 from reviewpilot.ingest.loader import load_document
 from reviewpilot.ingest.manifest import load_manifest
+from reviewpilot.retrieve.embedder import Embedder, EmbeddingError
 
 jieba.setLogLevel(logging.ERROR)
 
 _CJK_RUN = re.compile(r"[一-鿿]+")
 _ASCII_TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/#\-]*")
+_RRF_K = 60
+_EMBED_BATCH = 64
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -59,7 +65,16 @@ CREATE VIRTUAL TABLE chunks_fts USING fts5(
     tokens,
     tokenize = 'unicode61 remove_diacritics 2'
 );
+CREATE TABLE chunk_vectors (
+    chunk_id TEXT PRIMARY KEY REFERENCES chunks(chunk_id),
+    dim INTEGER NOT NULL,
+    vector BLOB NOT NULL
+);
 """
+
+
+class EmbeddingIndexError(RuntimeError):
+    """The index has no vectors; rebuild it with ``kb index --embed``."""
 
 
 @dataclass(frozen=True)
@@ -71,6 +86,9 @@ class IndexStats:
     manifest_version: str
     manifest_sha256: str
     sensitivity: str
+    vectors: int = 0
+    embedding_model: str = ""
+    embedding_dim: int = 0
 
 
 @dataclass(frozen=True)
@@ -79,6 +97,7 @@ class IndexInspection:
     meta: dict[str, str]
     documents: int
     chunks: int
+    vectors: int = 0
 
 
 _EN_STOPWORDS = {
@@ -153,7 +172,38 @@ def _match_expression(query: str) -> str:
     return _or_expression(tokens)
 
 
-def build_index(kb_dir: Path) -> IndexStats:
+def _normalize(vector: Iterable[float]) -> list[float]:
+    values = [float(value) for value in vector]
+    norm = math.sqrt(sum(value * value for value in values))
+    if norm == 0:
+        return values
+    return [value / norm for value in values]
+
+
+def _pack_vector(vector: list[float]) -> bytes:
+    return struct.pack(f"<{len(vector)}f", *vector)
+
+
+def _unpack_vector(blob: bytes, dim: int) -> list[float]:
+    return list(struct.unpack(f"<{dim}f", blob))
+
+
+def _embed_texts(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    vectors: list[list[float]] = []
+    for offset in range(0, len(texts), _EMBED_BATCH):
+        batch = texts[offset : offset + _EMBED_BATCH]
+        embedded = embedder.embed(batch)
+        if len(embedded) != len(batch):
+            raise EmbeddingError(
+                f"embedding 数量不匹配：期望 {len(batch)}，实际 {len(embedded)}"
+            )
+        vectors.extend(_normalize(vector) for vector in embedded)
+    return vectors
+
+
+def build_index(
+    kb_dir: Path, *, embedder: Embedder | None = None
+) -> IndexStats:
     kb_dir = kb_dir.resolve()
     loaded = load_manifest(kb_dir)
     documents = [load_document(source) for source in loaded.sources]
@@ -161,6 +211,14 @@ def build_index(kb_dir: Path) -> IndexStats:
     chunks: list[Chunk] = []
     for document in documents:
         chunks.extend(chunk_document(document))
+
+    vectors: list[list[float]] = []
+    embedding_model = ""
+    embedding_dim = 0
+    if embedder is not None and chunks:
+        vectors = _embed_texts(embedder, [chunk.text for chunk in chunks])
+        embedding_model = embedder.model_id
+        embedding_dim = len(vectors[0]) if vectors else 0
 
     index_path = kb_dir / "index.sqlite"
     temp_path = kb_dir / "index.sqlite.tmp"
@@ -211,8 +269,14 @@ def build_index(kb_dir: Path) -> IndexStats:
                 (chunk.chunk_id, " ".join(tokenize(chunk.text))),
             )
 
+        for chunk, vector in zip(chunks, vectors):
+            connection.execute(
+                "INSERT INTO chunk_vectors (chunk_id, dim, vector) VALUES (?, ?, ?)",
+                (chunk.chunk_id, len(vector), _pack_vector(vector)),
+            )
+
         meta = {
-            "schema_version": "1",
+            "schema_version": "2",
             "manifest_name": loaded.manifest.name,
             "manifest_version": loaded.manifest.version,
             "manifest_effective_date": loaded.manifest.effective_date.isoformat(),
@@ -222,6 +286,10 @@ def build_index(kb_dir: Path) -> IndexStats:
             "source_count": str(len(documents)),
             "chunk_count": str(len(chunks)),
             "tokenizer": "jieba+unicode61",
+            "embedding_model": embedding_model,
+            "embedding_dim": str(embedding_dim),
+            "vector_count": str(len(vectors)),
+            "retrieval": "bm25+vector-rrf",
         }
         connection.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)", meta.items()
@@ -244,6 +312,9 @@ def build_index(kb_dir: Path) -> IndexStats:
         manifest_version=loaded.manifest.version,
         manifest_sha256=loaded.manifest_sha256,
         sensitivity=loaded.manifest.sensitivity,
+        vectors=len(vectors),
+        embedding_model=embedding_model,
+        embedding_dim=embedding_dim,
     )
 
 
@@ -256,58 +327,185 @@ def inspect_index(kb_dir: Path) -> IndexInspection:
         meta = dict(connection.execute("SELECT key, value FROM meta").fetchall())
         documents = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         chunks = connection.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        try:
+            vectors = connection.execute(
+                "SELECT COUNT(*) FROM chunk_vectors"
+            ).fetchone()[0]
+        except sqlite3.OperationalError:
+            vectors = 0
     finally:
         connection.close()
     return IndexInspection(
-        index_path=index_path, meta=meta, documents=documents, chunks=chunks
+        index_path=index_path,
+        meta=meta,
+        documents=documents,
+        chunks=chunks,
+        vectors=vectors,
     )
 
 
-def search_index(kb_dir: Path, query: str, *, limit: int = 6) -> list[dict]:
-    """Return BM25-ranked chunks.
-
-    Multi-token queries try AND first (precision), then OR (recall). A result
-    that only matches one weak token is still returned in OR mode; the
-    evidence gate, not retrieval, decides support. ``score`` is lower-is-better
-    (FTS5 bm25).
-    """
-    index_path = (kb_dir / "index.sqlite").resolve()
-    if not index_path.exists():
-        raise FileNotFoundError(f"索引不存在：{index_path}（先运行 kb index）")
+def _bm25_rows(
+    connection: sqlite3.Connection, query: str, limit: int
+) -> list[dict]:
     tokens = query_tokens(query)
     if not tokens:
         return []
 
+    def run(expression: str, mode: str) -> list[dict]:
+        rows = connection.execute(
+            """
+            SELECT
+                c.chunk_id, c.doc_id, c.ord, c.heading_path, c.text,
+                c.char_start, c.char_end, c.token_count,
+                d.title, d.source_path, d.source_version, d.format,
+                d.text AS document_text,
+                bm25(chunks_fts) AS score
+            FROM chunks_fts
+            JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id
+            JOIN documents d ON d.doc_id = c.doc_id
+            WHERE chunks_fts MATCH ?
+            ORDER BY score
+            LIMIT ?
+            """,
+            (expression, limit),
+        ).fetchall()
+        results = [dict(row) for row in rows]
+        for result in results:
+            result["match_mode"] = mode
+        return results
+
+    if len(tokens) > 1:
+        results = run(_and_expression(tokens), "and")
+        if results:
+            return results
+    return run(_or_expression(tokens), "or")
+
+
+def _load_vectors(connection: sqlite3.Connection) -> list[tuple[str, list[float]]]:
+    try:
+        rows = connection.execute(
+            "SELECT chunk_id, dim, vector FROM chunk_vectors"
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        raise EmbeddingIndexError(
+            "索引没有向量表；请运行 reviewpilot kb index --embed"
+        ) from exc
+    if not rows:
+        raise EmbeddingIndexError(
+            "索引没有向量；请运行 reviewpilot kb index --embed"
+        )
+    return [(row[0], _unpack_vector(row[2], row[1])) for row in rows]
+
+
+def _chunk_details(
+    connection: sqlite3.Connection, chunk_ids: list[str]
+) -> dict[str, dict]:
+    if not chunk_ids:
+        return {}
+    placeholders = ",".join("?" for _ in chunk_ids)
+    rows = connection.execute(
+        f"""
+        SELECT
+            c.chunk_id, c.doc_id, c.ord, c.heading_path, c.text,
+            c.char_start, c.char_end, c.token_count,
+            d.title, d.source_path, d.source_version, d.format,
+            d.text AS document_text
+        FROM chunks c
+        JOIN documents d ON d.doc_id = c.doc_id
+        WHERE c.chunk_id IN ({placeholders})
+        """,
+        chunk_ids,
+    ).fetchall()
+    return {row["chunk_id"]: dict(row) for row in rows}
+
+
+def search_index(
+    kb_dir: Path,
+    query: str,
+    *,
+    limit: int = 6,
+    mode: str = "bm25",
+    embedder: Embedder | None = None,
+    alpha: float = 0.5,
+    candidate_k: int = 20,
+) -> list[dict]:
+    """Search chunks.
+
+    ``mode="bm25"`` is the stable default. ``mode="hybrid"`` fuses BM25 and
+    local-vector rankings with weighted RRF; it requires ``embedder`` and an
+    index built with ``--embed``. ``score`` is lower-is-better for BM25 and
+    higher-is-better for hybrid; read ``match_mode`` when in doubt.
+    """
+    if mode not in {"bm25", "hybrid"}:
+        raise ValueError(f"未知检索模式：{mode}")
+
+    index_path = (kb_dir / "index.sqlite").resolve()
+    if not index_path.exists():
+        raise FileNotFoundError(f"索引不存在：{index_path}（先运行 kb index）")
+
     connection = sqlite3.connect(index_path)
     connection.row_factory = sqlite3.Row
     try:
-        def run(expression: str, mode: str) -> list[dict]:
-            rows = connection.execute(
-                """
-                SELECT
-                    c.chunk_id, c.doc_id, c.ord, c.heading_path, c.text,
-                    c.char_start, c.char_end, c.token_count,
-                    d.title, d.source_path, d.source_version, d.format,
-                    d.text AS document_text,
-                    bm25(chunks_fts) AS score
-                FROM chunks_fts
-                JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id
-                JOIN documents d ON d.doc_id = c.doc_id
-                WHERE chunks_fts MATCH ?
-                ORDER BY score
-                LIMIT ?
-                """,
-                (expression, limit),
-            ).fetchall()
-            results = [dict(row) for row in rows]
-            for result in results:
-                result["match_mode"] = mode
-            return results
+        if mode == "bm25":
+            return _bm25_rows(connection, query, limit)
 
-        if len(tokens) > 1:
-            results = run(_and_expression(tokens), "and")
-            if results:
-                return results
-        return run(_or_expression(tokens), "or")
+        if embedder is None:
+            raise EmbeddingError("混合检索需要 Embedder 实例")
+        if not 0.0 <= alpha <= 1.0:
+            raise ValueError("hybrid_alpha 必须在 0 到 1 之间")
+
+        candidate_k = max(candidate_k, limit)
+        bm25_rows = _bm25_rows(connection, query, candidate_k)
+        indexed_model = connection.execute(
+            "SELECT value FROM meta WHERE key = 'embedding_model'"
+        ).fetchone()
+        indexed_model = indexed_model[0] if indexed_model else ""
+        if indexed_model and indexed_model != embedder.model_id:
+            raise EmbeddingIndexError(
+                f"索引 embedding 模型为 {indexed_model}，当前为 {embedder.model_id}；"
+                "请运行 kb index --embed 重建"
+            )
+        vectors = _load_vectors(connection)
+
+        query_vector = _normalize(embedder.embed([query])[0])
+        if not any(query_vector):
+            raise EmbeddingError("查询向量为空")
+        if any(len(vector) != len(query_vector) for _, vector in vectors):
+            raise EmbeddingIndexError(
+                "索引向量维度与当前 embedding 模型不一致；请重建索引"
+            )
+
+        vector_scores = [
+            (chunk_id, sum(a * b for a, b in zip(query_vector, vector)))
+            for chunk_id, vector in vectors
+        ]
+        vector_scores.sort(key=lambda item: item[1], reverse=True)
+        vector_top = vector_scores[:candidate_k]
+
+        fused: dict[str, dict] = {}
+        for rank, row in enumerate(bm25_rows, start=1):
+            chunk_id = row["chunk_id"]
+            fused[chunk_id] = {
+                "bm25_rank": rank,
+                "hybrid_score": (1.0 - alpha) / (_RRF_K + rank),
+            }
+        for rank, (chunk_id, similarity) in enumerate(vector_top, start=1):
+            entry = fused.setdefault(chunk_id, {"hybrid_score": 0.0})
+            entry["vector_rank"] = rank
+            entry["vector_score"] = similarity
+            entry["hybrid_score"] = entry["hybrid_score"] + alpha / (_RRF_K + rank)
+
+        details = _chunk_details(connection, list(fused.keys()))
+        results: list[dict] = []
+        for chunk_id, entry in fused.items():
+            detail = details.get(chunk_id)
+            if detail is None:
+                continue
+            detail.update(entry)
+            detail["score"] = entry["hybrid_score"]
+            detail["match_mode"] = "hybrid"
+            results.append(detail)
+        results.sort(key=lambda result: result["hybrid_score"], reverse=True)
+        return results[:limit]
     finally:
         connection.close()

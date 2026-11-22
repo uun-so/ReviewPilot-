@@ -90,7 +90,7 @@ def test_end_to_end_pipeline(kb_dir: Path, tmp_path: Path) -> None:
     assert (run_dir / "trace.jsonl").exists()
     assert "支持" in (run_dir / "report.md").read_text(encoding="utf-8")
     saved = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
-    assert saved["schema_version"] == "1.0"
+    assert saved["schema_version"] == "1.1"
     assert saved["claims"][0]["gates"]["entailment"] == "pass"
 
 
